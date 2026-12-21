@@ -44,41 +44,41 @@ async fn session_for(host: &Host) -> Result<crate::ssh::SshSession, String> {
 /// 资源字段（vcpus/mem/disk）virsh list 不给，需要 dominfo——原型阶段先批量跑。
 pub async fn list_on_host(host: &Host) -> Result<Vec<Vm>, String> {
     let s = session_for(host).await?;
-    let out = s.run("virsh list --all").await?;
+    // 单次 SSH exec 完成全部采集（42 台 = 44 次串行往返 4s+ → 1 次 ~0.7s）
+    // 输出格式：===VM <name>\nState: ...\nCPU(s): N\nMax memory: N KiB
+    let script = "for n in $(virsh list --all | awk 'NR>2{print $2}'); do \
+echo \"===VM $n\"; virsh dominfo $n | grep -E '^State|^CPU\\(s\\)|^Max memory'; done";
+    let out = s.run(script).await?;
 
     let mut vms = Vec::new();
-    // 跳过表头两行（标题 + 分隔线）
-    for line in out.lines().skip(2) {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        if fields.len() < 3 { continue; }
-        // Id Name State...（State 可能含空格，如 "shut off"）
-        let state = fields[2..].join(" ");
-        let name = fields[1].to_string();
-
-        // dominfo 拿 vcpu/内存；disk 用 vol-list 太重，先记 0（前端显示为空）
-        let info = s.run(&format!("virsh dominfo {}", shell_quote(&name))).await.unwrap_or_default();
-        let vcpus = info.lines().find_map(|l| {
-            l.strip_prefix("CPU(s):").map(|v| v.trim().parse().unwrap_or(0))
-        }).unwrap_or(0);
-        let mem_kib: u32 = info.lines().find_map(|l| {
-            l.strip_prefix("Max memory:").and_then(|v| v.trim().split_whitespace().next())
-                .and_then(|v| v.parse().ok())
-        }).unwrap_or(0);
-        // 前缀 tpl- 开头 = 模板机，不算 managed
-        let managed = !name.starts_with("tpl-") && !name.starts_with("vms-");
-
-        vms.push(Vm {
-            name,
-            state,
-            host: host.id.clone(),
-            ip: None,
-            managed,
-            vcpus,
-            mem_gib: mem_kib / 1024 / 1024,
-            disk_gib: 0,
-        });
+    let mut cur: Option<(String, String, u32, u32)> = None; // name, state, vcpus, mem_kib
+    for line in out.lines() {
+        if let Some(name) = line.strip_prefix("===VM ") {
+            if let Some((n, st, vc, mk)) = cur.take() {
+                push_vm(&mut vms, n, st, vc, mk, host);
+            }
+            cur = Some((name.trim().to_string(), String::new(), 0, 0));
+        } else if cur.is_some() {
+            let c = cur.as_mut().unwrap();
+            if let Some(st) = line.strip_prefix("State:") { c.1 = st.trim().to_string(); }
+            else if let Some(v) = line.strip_prefix("CPU(s):") { c.2 = v.trim().parse().unwrap_or(0); }
+            else if let Some(v) = line.strip_prefix("Max memory:") {
+                c.3 = v.trim().split_whitespace().next().and_then(|s| s.parse().ok()).unwrap_or(0);
+            }
+        }
+    }
+    if let Some((n, st, vc, mk)) = cur.take() {
+        push_vm(&mut vms, n, st, vc, mk, host);
     }
     Ok(vms)
+}
+
+fn push_vm(vms: &mut Vec<Vm>, name: String, state: String, vcpus: u32, mem_kib: u32, host: &Host) {
+    let managed = !name.starts_with("tpl-") && !name.starts_with("vms-");
+    vms.push(Vm {
+        name, state, host: host.id.clone(), ip: None, managed,
+        vcpus, mem_gib: mem_kib / 1024 / 1024, disk_gib: 0,
+    });
 }
 
 /// 只拉第一台宿主机（全量并发太慢，切换宿主机时前端带 host 参数单独拉）。
@@ -91,6 +91,3 @@ pub async fn list_all(hosts: &[Host]) -> (Vec<Vm>, Vec<String>) {
     }
 }
 
-fn shell_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', r"'\''"))
-}
