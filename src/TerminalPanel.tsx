@@ -3,6 +3,9 @@ import { Maximize2, Minimize2 } from "lucide-react"
 import { Terminal } from "@xterm/xterm"
 import { FitAddon } from "@xterm/addon-fit"
 import "@xterm/xterm/css/xterm.css"
+import { invoke } from "@tauri-apps/api/core"
+import { listen, type UnlistenFn } from "@tauri-apps/api/event"
+import { isTauri } from "./tauriApi"
 import type { VM } from "./data"
 
 export type SessionKind = "ssh" | "spice" | "console"
@@ -19,10 +22,15 @@ const KIND_META: Record<SessionKind, { label: string; icon: string }> = {
   console: { label: "串口", icon: "🔌" },
 }
 
-// ---- mock 会话流：真实实现替换点 ----
-// SSH:  Rust 侧 russh PTY → libghostty-vt GhosttyTerminal → render-state 快照推送前端画格
-// SPICE: virt-viewer 嵌入窗口 或 websockify+spice-html5
-// 串口:  Tauri serialport 插件 → 同一 VT 管线
+// ---- 终端帧结构（对齐 src-tauri/src/term.rs TermFrame）----
+interface TermFrame {
+  rows: Array<{ y: number; cells: string[] }>
+  cursor: [number, number] | null
+  full: boolean
+}
+
+// 会话状态（每会话独立）：libghostty 管线打开标志
+const sessionState = new Map<string, { opened: boolean; error?: string }>()
 function mockSsh(term: Terminal, vm: VM) {
   const user = vm.name.split("-")[0] || "user"
   term.writeln(`\x1b[90mConnecting to ${vm.ip ?? vm.host} (via ${vm.host}) ...\x1b[0m`)
@@ -76,6 +84,20 @@ function mockConsole(term: Terminal, vm: VM) {
   return () => clearInterval(t)
 }
 
+// 把 libghostty 帧写进 xterm：整帧行缓冲替换式渲染（快照语义，非流式 write）
+function applyFrame(term: Terminal, frame: TermFrame, cols: number) {
+  for (const row of frame.rows) {
+    // 回到行首，整行覆盖写
+    term.write(`\r\x1b[${row.y + 1};1H`)
+    // 快照是裸文本——真实终端样式（颜色/粗体）在 cell style 里，
+    // ponytail: 第一版先白字，样式渲染后续接 RenderStateRowCellsData_FG_COLOR
+    term.write(row.cells.join("").padEnd(cols, " ").slice(0, cols))
+  }
+  if (frame.cursor) {
+    term.write(`\x1b[${frame.cursor[1] + 1};${frame.cursor[0] + 1}H`)
+  }
+}
+
 function TermSession({ session }: { session: Session }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -86,12 +108,64 @@ function TermSession({ session }: { session: Session }) {
     term.open(ref.current)
     fit.fit()
     // Dock 拖拽调高 / 最大化时重排
-    const ro = new ResizeObserver(() => fit.fit())
+    const ro = new ResizeObserver(() => {
+      fit.fit()
+      if (isTauri && state?.opened) {
+        invoke("term_resize", { id: session.id, cols: term.cols, rows: term.rows }).catch(() => {})
+      }
+    })
     ro.observe(ref.current)
-    let cleanup: (() => void) | undefined
-    if (session.kind === "console") cleanup = mockConsole(term, session.vm) ?? undefined
-    else mockSsh(term, session.vm)
-    return () => { cleanup?.(); ro.disconnect(); term.dispose() }
+
+    const state = sessionState.get(session.id) ?? { opened: false }
+    sessionState.set(session.id, state)
+    let unlisten: UnlistenFn | undefined
+    let cancelled = false
+
+    const setup = async () => {
+      if (isTauri && !state.opened && !state.error) {
+        try {
+          await invoke("term_open", {
+            id: session.id, vm: session.vm.name,
+            cols: term.cols, rows: term.rows,
+          })
+          state.opened = true
+        } catch (e) {
+          state.error = String(e)
+          term.writeln(`\x1b[31m终端打开失败: ${String(e)}\x1b[0m`)
+          return
+        }
+      }
+      if (cancelled) return
+      // 订阅该会话的帧事件
+      unlisten = await listen<TermFrame>(`term://${session.id}`, (ev) => {
+        applyFrame(term, ev.payload, term.cols)
+      })
+      // 键盘 → PTY（byte 序列）
+      term.onData((d) => {
+        const bytes = Array.from(new TextEncoder().encode(d))
+        invoke("term_key", { id: session.id, bytes }).catch(() => {})
+      })
+    }
+
+    if (isTauri) {
+      setup()
+    } else {
+      // 浏览器 dev：mock 降级
+      if (session.kind === "console") mockConsole(term, session.vm)
+      else mockSsh(term, session.vm)
+    }
+
+    return () => {
+      cancelled = true
+      unlisten?.()
+      ro.disconnect()
+      term.dispose()
+      // 关标签时同步关 Rust 会话
+      if (isTauri && state.opened) {
+        sessionState.delete(session.id)
+        invoke("term_close", { id: session.id }).catch(() => {})
+      }
+    }
   }, [session.id])
   return <div ref={ref} className="termhost" />
 }
