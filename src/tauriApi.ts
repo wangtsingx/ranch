@@ -13,8 +13,16 @@ const mockVms: VM[] = [
   { name: "wangqing-1050a-ztgd2026092400015", state: "running", host: "199", ip: "10.7.61.23", managed: true, vcpus: 4, memGib: 8, diskGib: 100 },
 ]
 
+// Rust list 返回 ListResult { vms, errors }（对齐 src-tauri main.rs）
+interface ListResult { vms: VM[]; errors: string[] }
+
 // API 层：命令名与 src-tauri/src/main.rs 的 #[tauri::command] 一一对应
 export const invokeApi = {
   list: (): Promise<VM[]> =>
-    isTauri ? invoke<VM[]>("list") : delay(300).then(() => mockVms),
+    isTauri
+      ? invoke<ListResult>("list").then((r) => {
+          if (r.errors.length > 0) throw new Error(r.errors.join("; "))
+          return r.vms
+        })
+      : delay(300).then(() => mockVms),
 }

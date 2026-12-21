@@ -149,7 +149,13 @@ export default function App() {
     setCtx(null)
   }
 
-  const refresh = () => { setLoading(true); invokeApi.list().then((v) => { setVmList(v); setLoading(false) }) }
+  const [listError, setListError] = useState("")
+  const refresh = () => {
+    setLoading(true); setListError("")
+    invokeApi.list()
+      .then((v) => { setVmList(v); setLoading(false) })
+      .catch((e) => { setListError(String(e)); setLoading(false) })
+  }
   useEffect(refresh, [])
   useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
 
@@ -214,7 +220,8 @@ export default function App() {
               <div className="stat"><b>{templates.length}</b><span>本地模板</span></div>
             </div>
             {loading && <div className="empty muted">加载中…</div>}
-            {!loading && filtered.length === 0 && <div className="empty muted">无匹配虚拟机，调整筛选或点「刷新」</div>}
+            {!loading && listError && <div className="empty" style={{ color: "var(--danger)" }}>列表获取失败：{listError}（点「刷新」重试）</div>}
+            {!loading && !listError && filtered.length === 0 && <div className="empty muted">无匹配虚拟机，调整筛选或点「刷新」</div>}
             <div className="card">
               <table>
                 <thead><tr><th>名称</th><th>状态</th><th>宿主机</th><th>IP 地址</th><th>vCPU</th><th>内存</th><th>磁盘</th><th /></tr></thead>

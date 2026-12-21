@@ -78,8 +78,8 @@ fn term_close(id: String) -> Result<(), String> {
 }
 
 fn main() {
+    // BISECT-3: 去 plugin_shell（BISECT-2 确认它导致黑屏，且 Ranch 未用其功能）
     tauri::Builder::default()
-        .plugin(tauri_plugin_shell::init())
         .invoke_handler(tauri::generate_handler![list, term_open, term_key, term_resize, term_close])
         .run(tauri::generate_context!())
         .expect("error while running ranch");
