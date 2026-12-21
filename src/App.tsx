@@ -3,8 +3,9 @@ import {
   Play, Square, Terminal, Monitor, Cable, RefreshCw, Trash2, MoreHorizontal, Sparkles, X, Plus,
 } from "lucide-react"
 // Sparkles: AI 浮钮/抽屉标题; X: 抽屉关闭; Plus: 创建按钮
-import { hosts, vms as allVms, templates, isos, type VM, type Tpl, type Arch } from "./data"
+import { hosts, templates, isos, type VM, type Tpl, type Arch } from "./data"
 import { SessionDock, type Session, type SessionKind } from "./TerminalPanel"
+import { invokeApi } from "./tauriApi"
 
 type Tab = "vms" | "templates" | "hosts"
 type Dialog = null | "create" | "action"
@@ -21,9 +22,6 @@ const themes = [
 const netLabel: Record<NetMode, string> = { bridge: "桥接", nat: "NAT", macvtap: "macvtap" }
 const stateLabel: Record<VM["state"], string> = { running: "运行中", "shut off": "已关机", paused: "已暂停" }
 
-const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
-// ---- mock API：后续替换为 Tauri invoke("list")，签名不变 ----
-async function apiList(): Promise<VM[]> { await delay(300); return allVms }
 
 function StateBadge({ state }: { state: VM["state"] }) {
   return <span className={`badge ${state.replace(" ", "-")}`}><i />{stateLabel[state]}</span>
@@ -151,7 +149,7 @@ export default function App() {
     setCtx(null)
   }
 
-  const refresh = () => { setLoading(true); apiList().then((v) => { setVmList(v); setLoading(false) }) }
+  const refresh = () => { setLoading(true); invokeApi.list().then((v) => { setVmList(v); setLoading(false) }) }
   useEffect(refresh, [])
   useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
 
