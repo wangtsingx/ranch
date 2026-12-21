@@ -14,3 +14,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 russh = "0.45"
 tokio = { version = "1", features = ["full"] }
+serde_yaml = "0.9.34"
+async-trait = "0.1.92"
+mnml-libghostty-vt = "0.2.3"
