@@ -81,13 +81,24 @@ fn push_vm(vms: &mut Vec<Vm>, name: String, state: String, vcpus: u32, mem_kib: 
     });
 }
 
-/// 只拉第一台宿主机（全量并发太慢，切换宿主机时前端带 host 参数单独拉）。
-/// 单台失败返回 errs 给前端 toast。
+/// 并发拉全部宿主机（合并采集后单台 ~0.7s，4 台并发 ~1s）。
+/// 单台失败不拖垮整体，错误进 errs 给前端提示。
 pub async fn list_all(hosts: &[Host]) -> (Vec<Vm>, Vec<String>) {
-    let Some(h) = hosts.first() else { return (vec![], vec!["hosts.yaml 无宿主机".into()]) };
-    match list_on_host(h).await {
-        Ok(vms) => (vms, vec![]),
-        Err(e) => (vec![], vec![format!("{}: {}", h.id, e)]),
+    let mut tasks = tokio::task::JoinSet::new();
+    for h in hosts {
+        let h = h.clone();
+        tasks.spawn(async move { (h.id.clone(), list_on_host(&h).await) });
     }
+    let mut vms = Vec::new();
+    let mut errs = Vec::new();
+    while let Some(res) = tasks.join_next().await {
+        match res {
+            Ok((_, Ok(list))) => vms.extend(list),
+            Ok((id, Err(e))) => errs.push(format!("{}: {}", id, e)),
+            Err(e) => errs.push(format!("join: {}", e)),
+        }
+    }
+    vms.sort_by(|a, b| a.host.cmp(&b.host).then(a.name.cmp(&b.name)));
+    (vms, errs)
 }
 

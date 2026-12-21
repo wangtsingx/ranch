@@ -152,7 +152,7 @@ export default function App() {
   const [listError, setListError] = useState("")
   const refresh = () => {
     setLoading(true); setListError("")
-    invokeApi.list()
+    invokeApi.list((errs) => setListError(errs.join("; ")))
       .then((v) => { setVmList(v); setLoading(false) })
       .catch((e) => { setListError(String(e)); setLoading(false) })
   }
@@ -220,7 +220,8 @@ export default function App() {
               <div className="stat"><b>{templates.length}</b><span>本地模板</span></div>
             </div>
             {loading && <div className="empty muted">加载中…</div>}
-            {!loading && listError && <div className="empty" style={{ color: "var(--danger)" }}>列表获取失败：{listError}（点「刷新」重试）</div>}
+            {!loading && listError && filtered.length === 0 && <div className="empty" style={{ color: "var(--danger)" }}>列表获取失败：{listError}（点「刷新」重试）</div>}
+            {!loading && listError && filtered.length > 0 && <div style={{ color: "var(--warn)", fontSize: 12 }}>部分宿主机失败：{listError}</div>}
             {!loading && !listError && filtered.length === 0 && <div className="empty muted">无匹配虚拟机，调整筛选或点「刷新」</div>}
             <div className="card">
               <table>
