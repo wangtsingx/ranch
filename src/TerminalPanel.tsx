@@ -125,7 +125,7 @@ function TermSession({ session }: { session: Session }) {
       if (isTauri && !state.opened && !state.error) {
         try {
           await invoke("term_open", {
-            id: session.id, vm: session.vm.name,
+            id: session.id, host: session.vm.host,
             cols: term.cols, rows: term.rows,
           })
           state.opened = true

@@ -28,7 +28,6 @@ impl SshSession {
             .authenticate_publickey(user, Arc::new(key))
             .await
             .map_err(|e| format!("认证请求失败: {e}"))?;
-        eprintln!("[sshdbg] {user}@{host} auth={auth} key={}", key_path.display());
         if !auth {
             return Err(format!("{user}@{host}: 公钥认证失败（检查 ~/.ssh 密钥与 authorized_keys）"));
         }

@@ -29,12 +29,13 @@ async fn list() -> Result<ListResult, String> {
     Ok(ListResult { vms, errors })
 }
 
-/// 打开终端会话：VM 名 → 宿主机 SSH PTY → libghostty-vt 管线
+/// 打开终端会话：host = VM 所在宿主机 id（前端从 list 数据里带过来）。
+/// spawn_session 内部经连接池建 PTY → libghostty-vt 管线。
 #[tauri::command]
 async fn term_open(
     app: tauri::AppHandle,
     id: String,
-    vm: String,
+    host: String,
     cols: u16,
     rows: u16,
 ) -> Result<(), String> {
@@ -42,24 +43,10 @@ async fn term_open(
     static POOL: std::sync::LazyLock<Arc<Mutex<std::collections::HashMap<String, ssh::SshSession>>>> =
         std::sync::LazyLock::new(|| Arc::new(Mutex::new(std::collections::HashMap::new())));
 
-    // vm 名 → 找它所在宿主机（从 hosts.yaml 顺序试，virsh domstate 确认）
     let hs = hosts::load()?;
-    let mut found = None;
-    for h in &hs {
-        if let Ok(s) = ssh::SshSession::connect(&h.ssh_user, &h.ssh_host).await {
-            let state = s.run(&format!("virsh domstate {}", vm)).await.unwrap_or_default();
-            if !state.contains("error") {
-                found = Some((h.clone(), s));
-                break;
-            }
-        }
-    }
-    let (h, _s) = found.ok_or_else(|| format!("找不到运行 {vm} 的宿主机"))?;
-
-    // 专用连接（终端会话独占 PTY，不进池）
-    let sess = ssh::SshSession::connect(&h.ssh_user, &h.ssh_host).await?;
-    let _pty = sess.open_pty(cols, rows).await?;
-    term::spawn_session(app, id, h.ssh_user, h.ssh_host, cols, rows, Arc::clone(&*POOL))
+    let h = hs.iter().find(|h| h.id == host)
+        .ok_or_else(|| format!("hosts.yaml 里没有宿主机 {host}"))?;
+    term::spawn_session(app, id, h.ssh_user.clone(), h.ssh_host.clone(), cols, rows, Arc::clone(&*POOL))
 }
 
 #[tauri::command]
