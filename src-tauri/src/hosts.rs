@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 pub struct HostYaml {
     pub arch: String,
     pub ssh: String,
+    /// 模板存放根目录；建机/模板页会用
+    #[allow(dead_code)]
     pub base_dir: String,
     pub network: String,
     pub graphics: String,
@@ -14,10 +16,16 @@ pub struct HostYaml {
 #[derive(Debug, Clone)]
 pub struct Host {
     pub id: String,
+    /// 架构分池 amd64/arm64；建机表单与宿主机卡片用
+    #[allow(dead_code)]
     pub arch: String,
     pub ssh_user: String,
     pub ssh_host: String,
+    /// 桥接/NAT/macvtap；SSH 跳板逻辑用
+    #[allow(dead_code)]
     pub network: String,
+    /// SPICE/VNC；图形控制台用
+    #[allow(dead_code)]
     pub graphics: String,
 }
 

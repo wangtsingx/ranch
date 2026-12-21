@@ -36,8 +36,6 @@ pub struct TermHandle {
 }
 
 pub enum TermCmd {
-    /// PTY 出来的字节（SSH 泵线程 → 终端线程）
-    Feed(Vec<u8>),
     /// 前端按键（invoke → 终端线程 → SSH 写）
     Key(Vec<u8>),
     /// 前端 resize
@@ -147,10 +145,6 @@ fn terminal_thread(
         // 3. 控制命令（非阻塞收一次，按键立即生效）
         while let Ok(cmd) = cmd_rx.try_recv() {
             match cmd {
-                TermCmd::Feed(bytes) => {
-                    terminal.vt_write(&bytes).map_err(|e| format!("vt_write: {e}"))?;
-                    got = true;
-                }
                 TermCmd::Key(bytes) => {
                     let _ = rt.block_on(chan.write_all(&bytes));
                 }
@@ -160,7 +154,7 @@ fn terminal_thread(
                 }
                 TermCmd::Close => {
                     SESSIONS.lock().unwrap().remove(&id);
-                    return Ok(());
+                    break;
                 }
             }
         }
@@ -168,8 +162,6 @@ fn terminal_thread(
             push_frame(&id, &app, &mut render, &mut terminal)?;
         }
     }
-    SESSIONS.lock().unwrap().remove(&id);
-    Ok(())
 }
 
 fn push_frame(

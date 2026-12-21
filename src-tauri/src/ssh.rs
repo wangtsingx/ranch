@@ -36,7 +36,7 @@ impl SshSession {
 
     /// 执行命令，返回 stdout+stderr 合并文本
     pub async fn run(&self, cmd: &str) -> Result<String, String> {
-        let mut handle = self.handle.lock().await;
+        let handle = self.handle.lock().await;
         let mut channel = handle
             .channel_open_session()
             .await
@@ -62,7 +62,7 @@ impl SshSession {
 
     /// 开 PTY + shell 通道（终端会话用）
     pub async fn open_pty(&self, cols: u16, rows: u16) -> Result<PtyChannel, String> {
-        let mut handle = self.handle.lock().await;
+        let handle = self.handle.lock().await;
         let channel = handle
             .channel_open_session()
             .await

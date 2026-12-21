@@ -18,17 +18,6 @@ pub struct Vm {
     pub disk_gib: u32,
 }
 
-/// virsh list --all 的一行：Id | Name | State
-#[derive(Deserialize)]
-struct VirshRow {
-    #[serde(rename = "Id")]
-    _id: String,
-    #[serde(rename = "Name")]
-    name: String,
-    #[serde(rename = "State")]
-    state: String,
-}
-
 /// 进程级 SSH 连接池：host_key → 已认证连接
 static POOL: std::sync::LazyLock<Arc<Mutex<std::collections::HashMap<String, crate::ssh::SshSession>>>> =
     std::sync::LazyLock::new(|| Arc::new(Mutex::new(std::collections::HashMap::new())));
