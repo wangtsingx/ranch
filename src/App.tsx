@@ -9,6 +9,7 @@ import { invokeApi } from "./tauriApi"
 
 type Tab = "vms" | "templates" | "hosts"
 type Dialog = null | "create" | "action"
+type StateFilter = "all" | "running" | "shut off" | "paused"
 type NetMode = "bridge" | "nat" | "macvtap"
 
 const themes = [
@@ -131,6 +132,7 @@ export default function App() {
   const [theme, setTheme] = useState("midnight")
   const [activeHost, setActiveHost] = useState<string | "all">("all")
   const [filter, setFilter] = useState("")
+  const [stateFilter, setStateFilter] = useState<StateFilter>("all")
   const [vmList, setVmList] = useState<VM[]>([])
   const [loading, setLoading] = useState(true)
   const [dialog, setDialog] = useState<Dialog>(null)
@@ -162,8 +164,9 @@ export default function App() {
   const filtered = useMemo(() => {
     let r = activeHost === "all" ? vmList : vmList.filter((v) => v.host === activeHost)
     if (filter) r = r.filter((v) => v.name.toLowerCase().includes(filter.toLowerCase()))
+    if (stateFilter !== "all") r = r.filter((v) => v.state === stateFilter)
     return r
-  }, [vmList, activeHost, filter])
+  }, [vmList, activeHost, filter, stateFilter])
 
   const running = filtered.filter((v) => v.state === "running").length
 
@@ -186,6 +189,14 @@ export default function App() {
           <button className={tab === "templates" ? "tab on" : "tab"} onClick={() => setTab("templates")}>模板与镜像</button>
           <button className={tab === "hosts" ? "tab on" : "tab"} onClick={() => setTab("hosts")}>宿主机</button>
         </nav>
+        {tab === "vms" && (
+          <select className="search" value={stateFilter} onChange={(e) => setStateFilter(e.target.value as StateFilter)} aria-label="状态筛选">
+            <option value="all">全部状态</option>
+            <option value="running">运行中</option>
+            <option value="shut off">已关机</option>
+            <option value="paused">已暂停</option>
+          </select>
+        )}
         <input className="search" placeholder="搜索虚拟机名称…" value={filter} onChange={(e) => setFilter(e.target.value)} />
         <select className="themeSel" value={theme} onChange={(e) => setTheme(e.target.value)} aria-label="主题">
           {themes.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
@@ -223,7 +234,7 @@ export default function App() {
             {!loading && listError && filtered.length === 0 && <div className="empty" style={{ color: "var(--danger)" }}>列表获取失败：{listError}（点「刷新」重试）</div>}
             {!loading && listError && filtered.length > 0 && <div style={{ color: "var(--warn)", fontSize: 12 }}>部分宿主机失败：{listError}</div>}
             {!loading && !listError && filtered.length === 0 && <div className="empty muted">无匹配虚拟机，调整筛选或点「刷新」</div>}
-            <div className="card">
+            <div className="card scrolltable">
               <table>
                 <thead><tr><th>名称</th><th>状态</th><th>宿主机</th><th>IP 地址</th><th>vCPU</th><th>内存</th><th>磁盘</th><th /></tr></thead>
                 <tbody>
