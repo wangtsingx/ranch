@@ -43,12 +43,15 @@ impl SshSession {
             .map_err(|e| format!("开通道: {e}"))?;
         channel.exec(true, cmd).await.map_err(|e| format!("exec: {e}"))?;
 
+        // 修：Eof 只表示对端写关闭，之后仍有排队的 Data——继续收直到通道关闭（None）。
+        // 之前 Eof 立即 break，大输出（199 2781/40KB、166）尾部丢失，dominfo 字段错位成空值
         let mut out = Vec::new();
         loop {
             match channel.wait().await {
                 Some(ChannelMsg::Data { ref data }) => out.extend_from_slice(data),
                 Some(ChannelMsg::ExitStatus { .. }) => {}
-                Some(ChannelMsg::Eof) | None => break,
+                Some(ChannelMsg::Eof) => {} // 标记而已，不退出
+                None => break,              // 通道真正关闭 = 数据收完
                 _ => {}
             }
         }
