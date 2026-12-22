@@ -46,10 +46,10 @@ pub async fn list_on_host(host: &Host) -> Result<Vec<Vm>, String> {
     let s = session_for(host).await?;
     // 单次 SSH exec 完成全部采集（42 台 = 44 次串行往返 4s+ → 1 次 ~0.7s）
     // 输出格式：===VM <name>\nState: ...\nCPU(s): N\nMax memory: N KiB
-    // LANG=C：russh exec 非交互环境下远端 locale 摇摆（199/166 的 virsh 输出中文
-    // "CPU：/状态："，grep 与解析全 miss）。强制英文，字段名固定
-    let script = "export LANG=C LC_ALL=C; for n in $(virsh list --all | awk 'NR>2{print $2}'); do \
-echo \"===VM $n\"; virsh dominfo $n | grep -E '^State|^CPU|^Max memory'; done";
+    // locale 二分：VM 名行用原 locale（UTF-8；LC_ALL=C 会把 awk 输出的中文变 \xff 字面文本），
+    // 仅 dominfo 字段行 LANG=C（强制英文 State/CPU(s)/Max memory，避免中文 locale 全 miss）
+    let script = "for n in $(virsh list --all | awk 'NR>2{print $2}'); do \
+echo \"===VM $n\"; LANG=C virsh dominfo $n | grep -E '^State|^CPU|^Max memory'; done";
     let out = s.run(script).await?;
     let mut vms = Vec::new();
     let mut cur: Option<(String, String, u32, u32)> = None; // name, state, vcpus, mem_kib
