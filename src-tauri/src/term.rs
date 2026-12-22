@@ -125,7 +125,10 @@ fn terminal_thread(
         .map_err(|e| format!("ghostty terminal_new: {e}"))?;
     let mut render = RenderState::new().map_err(|e| format!("render_state_new: {e}"))?;
 
-    loop {
+    // 主循环：PTY 驱动（100ms 超时读），Close 用 closed 标志跳出外层
+    // （之前 break 只跳出内层 while，终端线程永不退出、窗口关了会话还挂着）
+    let mut closed = false;
+    while !closed {
         // 1. 短超时读一批 PTY → vt_write（100ms，保证键盘响应的同时持续吃输出）
         let chunk = rt.block_on(tokio::time::timeout(
             std::time::Duration::from_millis(100),
@@ -138,11 +141,7 @@ fn terminal_thread(
                 got = true;
             }
         }
-        // 2. 快照推帧（有新数据或被命令唤醒才推）
-        if got {
-            push_frame(&id, &app, &mut render, &mut terminal)?;
-        }
-        // 3. 控制命令（非阻塞收一次，按键立即生效）
+        // 2. 控制命令（非阻塞收一次，按键立即生效）
         while let Ok(cmd) = cmd_rx.try_recv() {
             match cmd {
                 TermCmd::Key(bytes) => {
@@ -152,16 +151,16 @@ fn terminal_thread(
                     terminal.resize(c, r, 8, 16).map_err(|e| format!("resize: {e}"))?;
                     let _ = rt.block_on(chan.resize(c as u32, r as u32));
                 }
-                TermCmd::Close => {
-                    SESSIONS.lock().unwrap().remove(&id);
-                    break;
-                }
+                TermCmd::Close => closed = true,
             }
         }
-        if got {
+        // 3. 快照推帧（有新数据才推；关闭前最后推一次清屏）
+        if got || closed {
             push_frame(&id, &app, &mut render, &mut terminal)?;
         }
     }
+    SESSIONS.lock().unwrap().remove(&id);
+    Ok(())
 }
 
 fn push_frame(
